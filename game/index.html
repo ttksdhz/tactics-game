@@ -1,0 +1,1261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Emberfall Tactics — 8×8 turn-based tactics</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; background: #14101c; color: #f3e9d2;
+    font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    display: flex; flex-direction: column; align-items: center;
+    min-height: 100vh; padding: 10px 8px 20px;
+  }
+  h1 { font-size: 22px; margin: 4px 0 2px; letter-spacing: 1px; color: #ffb454; }
+  h1 small { color: #cbb98f; font-size: 12px; letter-spacing: 0; display: block; font-weight: 400; }
+  #topbar {
+    display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+    justify-content: center; margin: 6px 0; font-size: 13px;
+  }
+  .pill { background: #241d33; border: 1px solid #4a3d63; border-radius: 999px; padding: 3px 10px; }
+  .pill b { color: #ffd98a; }
+  #orderbar { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; margin: 2px 0 8px; }
+  .ochip {
+    width: 34px; height: 34px; border-radius: 8px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; font-size: 11px; font-weight: 700;
+    border: 2px solid transparent; background: #2a2140; color: #e8dcff; opacity: .85;
+  }
+  .ochip small { font-size: 8px; font-weight: 400; opacity: .8; }
+  .ochip.foe { background: #40211f; color: #ffc9b8; }
+  .ochip.now { border-color: #ffd166; opacity: 1; box-shadow: 0 0 0 2px #ffd16644; }
+  .ochip.done { opacity: .35; }
+  #wrap { display: flex; gap: 12px; align-items: flex-start; justify-content: center; flex-wrap: wrap; width: 100%; }
+  #boardBox { position: relative; }
+  canvas {
+    display: block; width: min(92vw, 560px); height: auto; aspect-ratio: 1;
+    border-radius: 10px; border: 2px solid #574a72; background: #1c1626;
+    touch-action: none; cursor: pointer;
+  }
+  #side { width: min(92vw, 300px); display: flex; flex-direction: column; gap: 8px; }
+  .card { background: #211a30; border: 1px solid #453a5e; border-radius: 10px; padding: 10px 12px; }
+  .card h2 { margin: 0 0 4px; font-size: 14px; color: #ffd98a; }
+  .card p { margin: 3px 0; font-size: 13px; line-height: 1.45; }
+  .hpbar { height: 8px; background: #3a2f52; border-radius: 4px; overflow: hidden; margin: 4px 0; }
+  .hpbar i { display: block; height: 100%; background: #58c472; }
+  .hpbar i.low { background: #e05d4d; }
+  #abilityBtn {
+    width: 100%; margin-top: 6px; padding: 9px; font-size: 14px; font-weight: 700;
+    border-radius: 8px; border: 1px solid #ffb454; background: #4a2f10; color: #ffd98a; cursor: pointer;
+  }
+  #abilityBtn:disabled { opacity: .4; cursor: default; }
+  #preview { min-height: 54px; }
+  #preview .big { font-size: 16px; font-weight: 700; color: #ffb454; }
+  #preview .miss { color: #ff9d8a; }
+  #log { list-style: none; margin: 0; padding: 0; font-size: 12.5px; max-height: 150px; overflow-y: auto; }
+  #log li { padding: 2px 0; border-bottom: 1px solid #332a47; line-height: 1.4; }
+  #log li b { color: #ffd98a; }
+  #buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+  button.act {
+    flex: 1; min-width: 90px; padding: 10px 8px; font-size: 14px; font-weight: 700;
+    border-radius: 8px; border: 1px solid #6b5b8f; background: #2e2547; color: #f3e9d2; cursor: pointer;
+  }
+  button.act.primary { background: #b3541e; border-color: #ffb454; color: #fff2d8; }
+  #overlay {
+    position: fixed; inset: 0; background: #0d0a14dd; display: none;
+    align-items: center; justify-content: center; z-index: 10; padding: 16px;
+  }
+  #overlay.show { display: flex; }
+  #overlay .box {
+    background: #241d33; border: 1px solid #6b5b8f; border-radius: 14px;
+    max-width: 520px; width: 100%; padding: 20px 22px; max-height: 88vh; overflow-y: auto;
+  }
+  #overlay h2 { margin: 0 0 8px; color: #ffd98a; font-size: 20px; }
+  #overlay p, #overlay li { font-size: 14px; line-height: 1.55; }
+  #overlay .stars { font-size: 28px; letter-spacing: 4px; color: #ffd166; }
+  .kbd { background: #3a2f52; border-radius: 4px; padding: 0 5px; font-family: monospace; }
+  @media (max-width: 640px) {
+    h1 { font-size: 18px; }
+    #side { width: min(94vw, 560px); }
+    #log { max-height: 110px; }
+  }
+</style>
+</head>
+<body>
+<h1>🔥 Emberfall Tactics <small>Wardens of the Emberline vs the Cinder Horde — 8×8 turn-based tactics, 3 maps</small></h1>
+<div id="topbar">
+  <span class="pill">Map <b id="mapName">—</b></span>
+  <span class="pill">Round <b id="roundNo">1</b></span>
+  <span class="pill">Phase <b id="phaseName">Your turn</b></span>
+  <span class="pill">Wardens <b id="allyCount">5</b> · Horde <b id="foeCount">5</b></span>
+</div>
+<div id="orderbar" title="Turn order this round"></div>
+<div id="wrap">
+  <div id="boardBox"><canvas id="board" width="640" height="640"></canvas></div>
+  <div id="side">
+    <div class="card" id="unitCard"><h2>Select a unit</h2><p>Tap one of your Wardens (blue) to see its move range. Tap a blue tile to move, tap a red-ringed enemy to attack. <span class="kbd">Esc</span> deselects.</p></div>
+    <div class="card" id="preview"><h2>Attack preview</h2><p>Hover or tap an enemy while a Warden is selected to preview damage and hit chance before you commit.</p></div>
+    <div class="card"><h2>Battle log</h2><ul id="log"></ul></div>
+    <div id="buttons">
+      <button class="act primary" id="endTurnBtn">End Turn ⏎</button>
+      <button class="act" id="restartBtn">Restart Map</button>
+      <button class="act" id="soundBtn">Sound: On</button>
+      <button class="act" id="helpBtn">How to play</button>
+    </div>
+  </div>
+</div>
+<div id="overlay"><div class="box" id="overlayBox"></div></div>
+<script>
+"use strict";
+/* =====================================================================
+   Emberfall Tactics — a complete original turn-based tactics game.
+   8x8 grid, 5v5, three hand-made maps, terrain, abilities, crits,
+   cover and elevation, a heuristic enemy AI, and a campaign that ends.
+   Pure rules live in functions with no DOM access, so they can be
+   tested headlessly; rendering and input sit below them.
+   ===================================================================== */
+
+// ---- Seeded random (deterministic combat rolls, testable) -------------
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---- Board and terrain ------------------------------------------------
+const W = 8, H = 8, TILE = 80; // canvas is 640x640 logical pixels
+const TERRAIN = {
+  '.': { name: 'Plains',     def: 0, blocks: false, cost: 1 },
+  'F': { name: 'Forest',     def: 2, blocks: false, cost: 2, cover: 15 },
+  '#': { name: 'Rock',       def: 0, blocks: true,  cost: 99 },
+  'V': { name: 'Ember vent', def: 0, blocks: false, cost: 1 },
+  'S': { name: 'Shrine',     def: 0, blocks: false, cost: 1 },
+  'H': { name: 'High ground',def: 0, blocks: false, cost: 1 },
+};
+
+// ---- Unit types: five Wardens, five Horde fiends ----------------------
+const TYPES = {
+  vanguard: { name: 'Vanguard', side: 'ally', hp: 16, move: 3, range: 1, dmg: 6, crit: 0,
+    color: '#4f8ef7', shape: 'shield',
+    ability: { id: 'slam', name: 'Shield Slam', cd: 2, desc: 'Hit for 4 damage and shove the target 1 tile back.' } },
+  ranger: { name: 'Ranger', side: 'ally', hp: 10, move: 3, range: 3, dmg: 4, crit: 0,
+    color: '#58c472', shape: 'tri',
+    ability: { id: 'pierce', name: 'Piercing Shot', cd: 2, desc: 'Shoot for 6 damage. Ignores forest cover.' } },
+  mystic: { name: 'Mystic', side: 'ally', hp: 9, move: 2, range: 2, dmg: 5, crit: 0,
+    color: '#b678f0', shape: 'diamond',
+    ability: { id: 'burst', name: 'Ember Burst', cd: 3, desc: 'Blast the target and every adjacent enemy for 3.' } },
+  cleric: { name: 'Cleric', side: 'ally', hp: 11, move: 3, range: 2, dmg: 2, crit: 0,
+    color: '#ffd166', shape: 'circle',
+    ability: { id: 'mend', name: 'Mend', cd: 2, desc: 'Heal an ally within 3 tiles for 6 HP.' } },
+  rogue: { name: 'Rogue', side: 'ally', hp: 10, move: 4, range: 1, dmg: 4, crit: 0.25,
+    color: '#7fe3e0', shape: 'hex',
+    ability: { id: 'step', name: 'Shadowstep', cd: 3, desc: 'Teleport up to 3 tiles, ignoring terrain.' } },
+  brute: { name: 'Brute', side: 'foe', hp: 15, move: 2, range: 1, dmg: 6, crit: 0,
+    color: '#e05d4d', shape: 'shield',
+    ability: { id: 'slam', name: 'Shield Slam', cd: 2, desc: 'Hit for 4 damage and shove the target 1 tile back.' } },
+  spitter: { name: 'Spitter', side: 'foe', hp: 8, move: 2, range: 3, dmg: 3, crit: 0,
+    color: '#e08a3c', shape: 'tri',
+    ability: { id: 'pierce', name: 'Piercing Shot', cd: 2, desc: 'Shoot for 6 damage. Ignores forest cover.' } },
+  hexer: { name: 'Hexer', side: 'foe', hp: 9, move: 2, range: 2, dmg: 4, crit: 0,
+    color: '#c65df0', shape: 'diamond',
+    ability: { id: 'weaken', name: 'Withering Hex', cd: 3, desc: 'Curse a foe: −2 damage until its next turn.' } },
+  leech: { name: 'Leech', side: 'foe', hp: 11, move: 3, range: 1, dmg: 3, crit: 0,
+    color: '#8fd14f', shape: 'circle', healOnHit: 3,
+    ability: { id: 'mend', name: 'Mend', cd: 2, desc: 'Heal an ally within 3 tiles for 6 HP.' } },
+  stalker: { name: 'Stalker', side: 'foe', hp: 8, move: 4, range: 1, dmg: 4, crit: 0.25,
+    color: '#e05d8f', shape: 'hex',
+    ability: { id: 'step', name: 'Shadowstep', cd: 3, desc: 'Teleport up to 3 tiles, ignoring terrain.' } },
+};
+
+// ---- The three maps (terrain rows, spawns, enemy line-up) -------------
+const MAPS = [
+  {
+    name: 'Emberfield Crossing', sub: 'Hold the pass. Drive the Horde back.',
+    terrain: [
+      '...H....',
+      '.F....F.',
+      '...##...',
+      '.F....F.',
+      '....V...',
+      '.F....F.',
+      '...##...',
+      '..S..S..',
+    ],
+    allies: [['vanguard', 1, 7], ['ranger', 3, 7], ['mystic', 5, 7], ['cleric', 2, 6], ['rogue', 4, 6]],
+    foes: [['brute', 1, 0], ['spitter', 3, 0], ['hexer', 5, 0], ['leech', 2, 1], ['stalker', 4, 1]],
+  },
+  {
+    name: 'Sunken Grove', sub: 'The forest hides them. Use it back.',
+    terrain: [
+      '.F....F.',
+      '..H..H..',
+      '.##..##.',
+      '...FF...',
+      '...FF...',
+      '.##..##.',
+      '..H..H..',
+      '.F....F.',
+    ],
+    allies: [['vanguard', 1, 7], ['ranger', 3, 7], ['mystic', 5, 7], ['cleric', 2, 6], ['rogue', 4, 6]],
+    foes: [['brute', 1, 0], ['spitter', 3, 0], ['spitter', 5, 0], ['hexer', 2, 1], ['stalker', 4, 1]],
+  },
+  {
+    name: 'Cinder Throne', sub: 'End the Horde. The throne burns last.',
+    terrain: [
+      '..###...',
+      '.F...F..',
+      '...V....',
+      '##....##',
+      '...HH...',
+      '....V...',
+      '.F...F..',
+      '..S..S..',
+    ],
+    allies: [['vanguard', 1, 7], ['ranger', 3, 7], ['mystic', 5, 7], ['cleric', 2, 6], ['rogue', 4, 6]],
+    foes: [['brute', 0, 0], ['brute', 1, 0], ['hexer', 6, 0], ['spitter', 2, 1], ['stalker', 4, 1]],
+    buff: 2, // the final map's Horde is tougher: +2 HP each
+  },
+];
+
+const ALLY_NAMES = ['Aldric', 'Lyra', 'Seren', 'Mira', 'Kip'];
+const FOE_NAMES = ['Ghor', 'Ssska', 'Vex', 'Maw', 'Shade'];
+
+// ---- Game state --------------------------------------------------------
+let nextUnitId = 1;
+
+function makeUnit(typeKey, x, y, label) {
+  const t = TYPES[typeKey];
+  return {
+    id: nextUnitId++, type: typeKey, label: label || t.name,
+    name: t.name, side: t.side, color: t.color, shape: t.shape,
+    hp: t.hp + 0, maxHp: t.hp, move: t.move, range: t.range, dmg: t.dmg,
+    crit: t.crit, healOnHit: t.healOnHit || 0,
+    ability: t.ability ? { ...t.ability, cdLeft: 0 } : null,
+    x, y, moved: false, acted: false, weakened: false, alive: true,
+  };
+}
+
+function createGame(mapIndex, seed) {
+  nextUnitId = 1;
+  const def = MAPS[mapIndex % MAPS.length];
+  const buff = def.buff || 0;
+  const units = [];
+  def.allies.forEach((s, i) => units.push(makeUnit(s[0], s[1], s[2], ALLY_NAMES[i])));
+  def.foes.forEach((s, i) => {
+    const u = makeUnit(s[0], s[1], s[2], FOE_NAMES[i]);
+    u.hp += buff; u.maxHp += buff;
+    units.push(u);
+  });
+  return {
+    mapIndex, map: def, terrain: def.terrain.slice(),
+    units, round: 1, phase: 'ally', // 'ally' | 'foe' | 'over'
+    selectedId: null, hoverId: null, hoverTile: null,
+    winner: null, stars: 0, log: [],
+    rng: mulberry32(seed == null ? 1234 + mapIndex * 777 : seed),
+    stats: { attacks: 0, hits: 0, misses: 0, kills: 0, abilities: 0 },
+    aiBusy: false,
+  };
+}
+
+function aliveUnits(g, side) {
+  return g.units.filter(u => u.alive && (!side || u.side === side));
+}
+function unitById(g, id) { return g.units.find(u => u.id === id) || null; }
+function unitAt(g, x, y) {
+  return g.units.find(u => u.alive && u.x === x && u.y === y) || null;
+}
+function inBounds(x, y) { return x >= 0 && x < W && y >= 0 && y < H; }
+function tileAt(g, x, y) {
+  if (!inBounds(x, y)) return null;
+  const ch = g.terrain[y][x];
+  return TERRAIN[ch] || TERRAIN['.'];
+}
+function tileChar(g, x, y) { return inBounds(x, y) ? g.terrain[y][x] : '#'; }
+function manhattan(ax, ay, bx, by) { return Math.abs(ax - bx) + Math.abs(ay - by); }
+function neighbors(x, y) {
+  return [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]].filter(p => inBounds(p[0], p[1]));
+}
+
+// ---- Movement: BFS over terrain costs, blocked by rocks and units -----
+function reachableTiles(g, unit) {
+  const startKey = unit.x + ',' + unit.y;
+  const cost = { [startKey]: 0 };
+  const queue = [[unit.x, unit.y]];
+  const out = [];
+  while (queue.length) {
+    const [cx, cy] = queue.shift();
+    const c = cost[cx + ',' + cy];
+    for (const [nx, ny] of neighbors(cx, cy)) {
+      const t = tileAt(g, nx, ny);
+      if (!t || t.blocks) continue;
+      const occ = unitAt(g, nx, ny);
+      if (occ && occ.id !== unit.id) continue;
+      const nc = c + t.cost;
+      const key = nx + ',' + ny;
+      if (nc <= unit.move && (cost[key] === undefined || nc < cost[key])) {
+        cost[key] = nc;
+        queue.push([nx, ny]);
+        if (key !== startKey) out.push({ x: nx, y: ny, cost: nc });
+      }
+    }
+  }
+  return out;
+}
+
+// ---- Combat math -------------------------------------------------------
+function hitChance(g, attacker, target, opts) {
+  opts = opts || {};
+  let chance = 95;
+  const reasons = [];
+  const tt = tileAt(g, target.x, target.y);
+  if (tt && tt.cover && !opts.ignoreCover) { chance -= tt.cover; reasons.push('forest cover −' + tt.cover + '%'); }
+  const dist = manhattan(attacker.x, attacker.y, target.x, target.y);
+  if (dist === attacker.range && attacker.range >= 3) { chance -= 5; reasons.push('long range −5%'); }
+  const at = tileAt(g, attacker.x, attacker.y);
+  if (at && tileChar(g, attacker.x, attacker.y) === 'H') { chance += 5; reasons.push('high ground +5%'); }
+  if (chance > 98) chance = 98;
+  if (chance < 50) chance = 50;
+  return { chance, reasons };
+}
+
+function damageOf(g, attacker, target, opts) {
+  opts = opts || {};
+  let dmg = opts.base != null ? opts.base : attacker.dmg;
+  if (attacker.weakened) dmg -= 2;
+  if (tileChar(g, attacker.x, attacker.y) === 'H') dmg += 1;
+  const tt = tileAt(g, target.x, target.y);
+  if (tt && tt.def && !opts.ignoreCover) dmg -= tt.def;
+  if (dmg < 1) dmg = 1;
+  return dmg;
+}
+
+function previewAttack(g, attacker, target) {
+  const hc = hitChance(g, attacker, target);
+  const dmg = damageOf(g, attacker, target);
+  return {
+    dmg, hit: hc.chance, kill: dmg >= target.hp,
+    reasons: hc.reasons,
+    text: dmg + ' dmg · ' + hc.chance + '% hit' + (dmg >= target.hp ? ' · LETHAL' : ''),
+  };
+}
+
+function canAttack(g, attacker, target) {
+  if (!attacker.alive || !target.alive) return false;
+  if (attacker.side === target.side) return false;
+  if (attacker.acted) return false;
+  return manhattan(attacker.x, attacker.y, target.x, target.y) <= attacker.range;
+}
+
+// Resolve one attack. Returns an event describing what happened.
+function resolveAttack(g, attacker, target, opts) {
+  opts = opts || {};
+  const hc = hitChance(g, attacker, target, opts);
+  const roll = g.rng();
+  const hit = roll * 100 < hc.chance;
+  g.stats.attacks++;
+  attacker.acted = true;
+  const ev = { kind: 'attack', attacker, target, hit, dmg: 0, killed: false, crit: false, missWhy: '' };
+  if (!hit) {
+    g.stats.misses++;
+    ev.missWhy = hc.reasons.length ? hc.reasons.join(', ') : 'bad luck on a ' + hc.chance + '% shot';
+    return ev;
+  }
+  let dmg = damageOf(g, attacker, target, opts);
+  if (attacker.crit && g.rng() < attacker.crit) { dmg += 3; ev.crit = true; }
+  ev.dmg = dmg;
+  target.hp -= dmg;
+  g.stats.hits++;
+  if (attacker.healOnHit) {
+    attacker.hp = Math.min(attacker.maxHp, attacker.hp + attacker.healOnHit);
+    ev.drained = attacker.healOnHit;
+  }
+  if (target.hp <= 0) {
+    target.hp = 0; target.alive = false;
+    ev.killed = true; g.stats.kills++;
+  }
+  return ev;
+}
+
+// ---- Abilities ----------------------------------------------------------
+function abilityTargets(g, unit) {
+  if (!unit.ability || unit.ability.cdLeft > 0 || unit.acted) return [];
+  const id = unit.ability.id;
+  if (id === 'mend') {
+    return aliveUnits(g, unit.side).filter(a => a.id !== unit.id && a.hp < a.maxHp &&
+      manhattan(unit.x, unit.y, a.x, a.y) <= 3);
+  }
+  if (id === 'step') return []; // teleport is a move: handled by the board
+  return aliveUnits(g, unit.side === 'ally' ? 'foe' : 'ally')
+    .filter(t => manhattan(unit.x, unit.y, t.x, t.y) <= unit.range ||
+      (id === 'burst' && manhattan(unit.x, unit.y, t.x, t.y) <= unit.range));
+}
+
+function useAbility(g, unit, target) {
+  const ab = unit.ability;
+  if (!ab || ab.cdLeft > 0 || unit.acted) return null;
+  unit.acted = true;
+  ab.cdLeft = ab.cd;
+  g.stats.abilities++;
+  const ev = { kind: 'ability', ability: ab.id, user: unit, target, dmg: 0, killed: false, healed: 0, pushed: null };
+  if (ab.id === 'mend') {
+    const healed = Math.min(6, target.maxHp - target.hp);
+    target.hp += healed; ev.healed = healed;
+    return ev;
+  }
+  if (ab.id === 'pierce') {
+    const hc = { chance: 98, reasons: [] };
+    const roll = g.rng();
+    if (roll * 100 >= hc.chance) { ev.hit = false; ev.missWhy = 'bad luck on a 98% shot'; return ev; }
+    ev.hit = true;
+    const dmg = damageOf(g, unit, target, { base: 6, ignoreCover: true });
+    target.hp -= dmg; ev.dmg = dmg;
+    if (target.hp <= 0) { target.hp = 0; target.alive = false; ev.killed = true; g.stats.kills++; }
+    return ev;
+  }
+  if (ab.id === 'burst') {
+    const victims = [target].concat(neighbors(target.x, target.y)
+      .map(p => unitAt(g, p[0], p[1])).filter(u => u && u.side !== unit.side));
+    ev.multi = [];
+    for (const v of victims) {
+      const dmg = damageOf(g, unit, v, { base: 3, ignoreCover: true });
+      v.hp -= dmg;
+      const sub = { target: v, dmg, killed: false };
+      if (v.hp <= 0) { v.hp = 0; v.alive = false; sub.killed = true; g.stats.kills++; }
+      ev.multi.push(sub);
+    }
+    ev.dmg = ev.multi.reduce((s, m) => s + m.dmg, 0);
+    return ev;
+  }
+  if (ab.id === 'slam') {
+    const dmg = damageOf(g, unit, target, { base: 4 });
+    target.hp -= dmg; ev.dmg = dmg;
+    // shove the target one tile away from the attacker, if the tile is free
+    const dx = Math.sign(target.x - unit.x), dy = Math.sign(target.y - unit.y);
+    const nx = target.x + dx, ny = target.y + dy;
+    if ((dx || dy) && inBounds(nx, ny) && !tileAt(g, nx, ny).blocks && !unitAt(g, nx, ny)) {
+      target.x = nx; target.y = ny; ev.pushed = { x: nx, y: ny };
+    }
+    if (target.hp <= 0) { target.hp = 0; target.alive = false; ev.killed = true; g.stats.kills++; }
+    return ev;
+  }
+  if (ab.id === 'weaken') {
+    target.weakened = true;
+    ev.weakened = true;
+    return ev;
+  }
+  return ev;
+}
+
+// Teleport (Rogue / Stalker Shadowstep): up to 3 tiles, ignores terrain.
+function shadowstepTiles(g, unit) {
+  const out = [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const d = manhattan(unit.x, unit.y, x, y);
+    if (d > 0 && d <= 3 && !tileAt(g, x, y).blocks && !unitAt(g, x, y)) out.push({ x, y, cost: 0 });
+  }
+  return out;
+}
+
+// ---- Activation, terrain effects, turns --------------------------------
+function finishActivation(g, unit) {
+  unit.moved = true;
+  unit.acted = true;
+  unit.weakened = false; // a hex lasts until the victim's next activation ends
+  const ch = tileChar(g, unit.x, unit.y);
+  if (ch === 'V') {
+    unit.hp -= 2;
+    if (unit.hp <= 0) { unit.hp = 0; unit.alive = false; }
+    return { terrain: 'vent', dmg: 2, died: !unit.alive };
+  }
+  if (ch === 'S' && unit.hp < unit.maxHp) {
+    unit.hp = Math.min(unit.maxHp, unit.hp + 2);
+    return { terrain: 'shrine', healed: 2 };
+  }
+  return null;
+}
+
+function sideDone(g, side) {
+  return aliveUnits(g, side).every(u => u.acted);
+}
+
+function startPhase(g, side) {
+  g.phase = side;
+  for (const u of aliveUnits(g, side)) {
+    u.moved = false; u.acted = false;
+    if (u.ability && u.ability.cdLeft > 0) u.ability.cdLeft--;
+  }
+  g.selectedId = null;
+  if (side === 'ally') g.round++;
+}
+
+function checkEnd(g) {
+  if (!aliveUnits(g, 'foe').length) { g.winner = 'ally'; g.phase = 'over'; return 'ally'; }
+  if (!aliveUnits(g, 'ally').length) { g.winner = 'foe'; g.phase = 'over'; return 'foe'; }
+  return null;
+}
+
+function starsFor(g) {
+  const lost = 5 - aliveUnits(g, 'ally').length;
+  if (g.round <= 6 && lost === 0) return 3;
+  if (g.round <= 9 && lost <= 1) return 2;
+  return 1;
+}
+
+// ---- Enemy AI: heuristic, deterministic, no randomness except rolls ---
+function aiScoreTile(g, unit, tx, ty) {
+  const ch = tileChar(g, tx, ty);
+  let s = 0;
+  if (ch === 'F') s += 1;
+  if (ch === 'H') s += 1.5;
+  if (ch === 'V') s -= 3;
+  if (ch === 'S') s += 0.5;
+  return s;
+}
+
+function aiChooseAction(g, unit) {
+  const targets = aliveUnits(g, 'ally');
+  if (!targets.length) return null;
+  const tiles = [{ x: unit.x, y: unit.y, cost: 0, step: false }]
+    .concat(reachableTiles(g, unit).map(t => ({ ...t, step: false })));
+  if (unit.ability && unit.ability.id === 'step' && unit.ability.cdLeft === 0) {
+    for (const t of shadowstepTiles(g, unit)) tiles.push({ ...t, step: true });
+  }
+  const ox = unit.x, oy = unit.y;
+  let best = null;
+  const consider = (cand) => { if (!best || cand.score > best.score) best = cand; };
+
+  for (const t of tiles) {
+    unit.x = t.x; unit.y = t.y;
+    const terrainScore = aiScoreTile(g, unit, t.x, t.y);
+    // --- attacks from this tile ---
+    for (const foe of targets) {
+      const dist = manhattan(t.x, t.y, foe.x, foe.y);
+      if (dist <= unit.range) {
+        const pv = previewAttack(g, unit, foe);
+        let score = pv.dmg * (pv.hit / 100) + (pv.kill ? 10 : 0);
+        if (foe.type === 'cleric') score += 1.5; // focus the healer
+        if (foe.hp <= 3) score += 1;
+        score += terrainScore - t.cost * 0.2;
+        consider({ move: (t.x === ox && t.y === oy) ? null : { x: t.x, y: t.y }, target: foe, score, ability: null, step: t.step });
+        // abilities that replace the attack
+        if (unit.ability && unit.ability.cdLeft === 0) {
+          if (unit.ability.id === 'pierce') {
+            const pd = damageOf(g, unit, foe, { base: 6, ignoreCover: true });
+            let ps = pd * 0.98 + (pd >= foe.hp ? 10 : 0) + terrainScore - t.cost * 0.2 + 0.5;
+            consider({ move: (t.x === ox && t.y === oy) ? null : { x: t.x, y: t.y }, target: foe, score: ps, ability: 'pierce', step: t.step });
+          }
+          if (unit.ability.id === 'slam' && dist <= 1) {
+            const sd = damageOf(g, unit, foe, { base: 4 });
+            let ss = sd * 0.9 + (sd >= foe.hp ? 10 : 0) + terrainScore - t.cost * 0.2;
+            consider({ move: (t.x === ox && t.y === oy) ? null : { x: t.x, y: t.y }, target: foe, score: ss, ability: 'slam', step: t.step });
+          }
+          if (unit.ability.id === 'weaken') {
+            const ws = 4 + (foe.dmg >= 5 ? 2 : 0) + terrainScore - t.cost * 0.2;
+            consider({ move: (t.x === ox && t.y === oy) ? null : { x: t.x, y: t.y }, target: foe, score: ws, ability: 'weaken', step: t.step });
+          }
+        }
+      }
+    }
+    // --- healer: mend a hurt ally ---
+    if (unit.ability && unit.ability.id === 'mend' && unit.ability.cdLeft === 0) {
+      for (const ally of aliveUnits(g, 'foe')) {
+        if (ally.id === unit.id || ally.hp >= ally.maxHp) continue;
+        if (manhattan(t.x, t.y, ally.x, ally.y) <= 3) {
+          const hs = 5 + (ally.maxHp - ally.hp) * 0.4 + terrainScore - t.cost * 0.2;
+          consider({ move: (t.x === ox && t.y === oy) ? null : { x: t.x, y: t.y }, target: ally, score: hs, ability: 'mend', step: t.step });
+        }
+      }
+    }
+    // --- no attack from here: close the distance ---
+    let nearest = 99;
+    for (const foe of targets) nearest = Math.min(nearest, manhattan(t.x, t.y, foe.x, foe.y));
+    const approach = -nearest * 1.2 + terrainScore - t.cost * 0.2;
+    consider({ move: (t.x === ox && t.y === oy) ? null : { x: t.x, y: t.y }, target: null, score: approach, ability: null, step: t.step });
+  }
+  unit.x = ox; unit.y = oy;
+  return best;
+}
+
+// Act one enemy unit. Returns the events, in order, for the log.
+function aiActUnit(g, unit) {
+  const events = [];
+  const plan = aiChooseAction(g, unit);
+  if (!plan) { finishActivation(g, unit); return events; }
+  if (plan.step) {
+    unit.ability.cdLeft = unit.ability.cd;
+    g.stats.abilities++;
+    events.push({ kind: 'ability', ability: 'step', user: unit, target: null, movedTo: plan.move });
+  }
+  if (plan.move) {
+    unit.x = plan.move.x; unit.y = plan.move.y;
+    unit.moved = true;
+    events.push({ kind: 'move', unit, to: plan.move });
+  }
+  if (plan.target && plan.ability) {
+    events.push(useAbility(g, unit, plan.target));
+  } else if (plan.target) {
+    events.push(resolveAttack(g, unit, plan.target));
+  } else {
+    finishActivation(g, unit);
+  }
+  if (plan.target) {
+    const fx = finishActivation(g, unit);
+    if (fx) events.push({ kind: 'terrain', unit, ...fx });
+  }
+  return events;
+}
+
+// Run the whole enemy phase synchronously (tests / headless).
+function runAiPhase(g) {
+  const all = [];
+  for (const u of aliveUnits(g, 'foe')) {
+    if (g.winner) break;
+    if (!u.acted) all.push(...aiActUnit(g, u));
+    checkEnd(g);
+  }
+  return all;
+}
+
+// ---- Rendering ----------------------------------------------------------
+let canvas = null, ctx = null;
+let floaters = []; // {x, y, text, color, life}
+let particles = []; // {x, y, vx, vy, color, life}
+
+function tileCenter(x, y) { return { x: x * TILE + TILE / 2, y: y * TILE + TILE / 2 }; }
+
+function drawShape(shape, cx, cy, r, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  if (shape === 'shield') { // rounded square
+    ctx.roundRect(cx - r, cy - r, r * 2, r * 2, 8);
+  } else if (shape === 'tri') {
+    ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r, cy + r * 0.8); ctx.lineTo(cx - r, cy + r * 0.8); ctx.closePath();
+  } else if (shape === 'diamond') {
+    ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r, cy); ctx.lineTo(cx, cy + r); ctx.lineTo(cx - r, cy); ctx.closePath();
+  } else if (shape === 'hex') {
+    for (let i = 0; i < 6; i++) {
+      const a = Math.PI / 3 * i - Math.PI / 6;
+      const px = cx + r * Math.cos(a), py = cy + r * Math.sin(a);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  } else { // circle
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  }
+  ctx.fill();
+}
+
+function drawTerrainTile(g, x, y) {
+  const ch = tileChar(g, x, y);
+  const px = x * TILE, py = y * TILE;
+  const checker = (x + y) % 2 === 0;
+  ctx.fillStyle = checker ? '#2a2338' : '#251e31';
+  ctx.fillRect(px, py, TILE, TILE);
+  ctx.strokeStyle = '#3a2f52';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(px + 0.5, py + 0.5, TILE - 1, TILE - 1);
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+  if (ch === 'F') {
+    ctx.fillStyle = '#1d3a24';
+    ctx.fillRect(px + 4, py + 4, TILE - 8, TILE - 8);
+    ctx.fillStyle = '#58c472';
+    ctx.font = '34px system-ui, sans-serif';
+    ctx.fillText('🌲', px + 20, py + 20);
+  } else if (ch === '#') {
+    ctx.fillStyle = '#3d3648';
+    ctx.fillRect(px + 4, py + 4, TILE - 8, TILE - 8);
+    ctx.fillStyle = '#8d84a0';
+    ctx.font = '30px system-ui, sans-serif';
+    ctx.fillText('⛰', px + 22, py + 22);
+  } else if (ch === 'V') {
+    ctx.fillStyle = '#4a1f10';
+    ctx.fillRect(px + 4, py + 4, TILE - 8, TILE - 8);
+    ctx.fillStyle = '#ff8a3c';
+    ctx.font = '28px system-ui, sans-serif';
+    ctx.fillText('🔥', px + 24, py + 24);
+  } else if (ch === 'S') {
+    ctx.fillStyle = '#243a3a';
+    ctx.fillRect(px + 4, py + 4, TILE - 8, TILE - 8);
+    ctx.fillStyle = '#7fe3e0';
+    ctx.font = '28px system-ui, sans-serif';
+    ctx.fillText('✚', px + 27, py + 22);
+  } else if (ch === 'H') {
+    ctx.fillStyle = '#3a2f1d';
+    ctx.fillRect(px + 4, py + 4, TILE - 8, TILE - 8);
+    ctx.fillStyle = '#d8b25a';
+    ctx.font = '26px system-ui, sans-serif';
+    ctx.fillText('▲', px + 26, py + 24);
+  }
+}
+
+function drawBoard(g) {
+  if (!ctx) return;
+  ctx.clearRect(0, 0, W * TILE, H * TILE);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) drawTerrainTile(g, x, y);
+
+  // overlays for the selected unit
+  const sel = g.selectedId ? unitById(g, g.selectedId) : null;
+  if (sel && sel.alive && sel.side === 'ally' && g.phase === 'ally') {
+    const reach = sel.moved ? [] : reachableTiles(g, sel);
+    for (const t of reach) {
+      ctx.fillStyle = 'rgba(79, 142, 247, 0.30)';
+      ctx.fillRect(t.x * TILE + 3, t.y * TILE + 3, TILE - 6, TILE - 6);
+    }
+    if (!sel.acted) {
+      for (const foe of aliveUnits(g, 'foe')) {
+        if (manhattan(sel.x, sel.y, foe.x, foe.y) <= sel.range) {
+          ctx.strokeStyle = '#ff6b5e';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(foe.x * TILE + 4, foe.y * TILE + 4, TILE - 8, TILE - 8);
+        }
+      }
+    }
+    if (sel.ability && sel.ability.id === 'step' && sel.ability.cdLeft === 0 && !sel.acted) {
+      for (const t of shadowstepTiles(g, sel)) {
+        ctx.fillStyle = 'rgba(127, 227, 224, 0.25)';
+        ctx.fillRect(t.x * TILE + 3, t.y * TILE + 3, TILE - 6, TILE - 6);
+      }
+    }
+  }
+  if (g.hoverTile) {
+    ctx.strokeStyle = 'rgba(255, 209, 102, 0.8)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(g.hoverTile.x * TILE + 2, g.hoverTile.y * TILE + 2, TILE - 4, TILE - 4);
+  }
+
+  // units
+  for (const u of g.units) {
+    if (!u.alive) continue;
+    const c = tileCenter(u.x, u.y);
+    const dim = u.acted && u.side === 'ally';
+    ctx.globalAlpha = dim ? 0.55 : 1;
+    // selection ring
+    if (sel && sel.id === u.id) {
+      ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(c.x, c.y, 34, 0, Math.PI * 2); ctx.stroke();
+    }
+    // token: dark disc + class shape + initial
+    ctx.fillStyle = u.side === 'ally' ? '#101c33' : '#33141a';
+    ctx.beginPath(); ctx.arc(c.x, c.y, 30, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = u.color; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(c.x, c.y, 30, 0, Math.PI * 2); ctx.stroke();
+    drawShape(u.shape, c.x, c.y, 17, u.color);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 15px system-ui, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(u.label[0], c.x, c.y + 1);
+    ctx.globalAlpha = 1;
+    // weakened mark
+    if (u.weakened) {
+      ctx.fillStyle = '#c65df0';
+      ctx.font = 'bold 16px system-ui, sans-serif';
+      ctx.fillText('✖', c.x + 22, c.y - 20);
+    }
+    // HP bar
+    const bw = 52, bx = c.x - bw / 2, by = c.y + 34;
+    ctx.fillStyle = '#00000088';
+    ctx.fillRect(bx - 1, by - 1, bw + 2, 8);
+    ctx.fillStyle = u.hp / u.maxHp > 0.35 ? '#58c472' : '#e05d4d';
+    ctx.fillRect(bx, by, bw * (u.hp / u.maxHp), 6);
+    // HP numbers
+    ctx.fillStyle = '#fff';
+    ctx.font = '10px system-ui, sans-serif';
+    ctx.fillText(u.hp + '/' + u.maxHp, c.x, by + 16);
+  }
+
+  // particles
+  for (const p of particles) {
+    ctx.globalAlpha = Math.max(0, p.life);
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  // floating combat text
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const f of floaters) {
+    ctx.globalAlpha = Math.max(0, Math.min(1, f.life));
+    ctx.font = 'bold 20px system-ui, sans-serif';
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, f.x, f.y);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function addFloater(x, y, text, color) {
+  const c = tileCenter(x, y);
+  floaters.push({ x: c.x, y: c.y - 18, text, color, life: 1 });
+  if (floaters.length > 12) floaters.shift();
+}
+function burst(x, y, color, n) {
+  const c = tileCenter(x, y);
+  for (let i = 0; i < (n || 10); i++) {
+    const a = Math.random() * Math.PI * 2, s = 1 + Math.random() * 3;
+    particles.push({ x: c.x, y: c.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, color, life: 1 });
+  }
+}
+function tickFx() {
+  for (const f of floaters) { f.y -= 0.7; f.life -= 0.02; }
+  floaters = floaters.filter(f => f.life > 0);
+  for (const p of particles) { p.x += p.vx; p.y += p.vy; p.vy += 0.08; p.life -= 0.03; }
+  particles = particles.filter(p => p.life > 0);
+}
+
+// ---- Sound: tiny WebAudio bleeps, no assets -----------------------------
+let audioCtx = null, soundOn = true;
+try { soundOn = localStorage.getItem('emberfall-sound') !== 'off'; } catch (e) { /* private mode */ }
+function beep(freq, dur, type, vol) {
+  if (!soundOn) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type || 'sine'; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol || 0.08, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + (dur || 0.12));
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + (dur || 0.12));
+  } catch (e) { /* no audio */ }
+}
+function sfx(kind) {
+  if (kind === 'move') beep(330, 0.08, 'triangle');
+  else if (kind === 'hit') { beep(180, 0.15, 'square', 0.06); beep(90, 0.2, 'sawtooth', 0.05); }
+  else if (kind === 'miss') beep(140, 0.2, 'sine', 0.05);
+  else if (kind === 'heal') { beep(520, 0.12, 'sine'); setTimeout(() => beep(780, 0.15, 'sine'), 90); }
+  else if (kind === 'win') { [523, 659, 784].forEach((f, i) => setTimeout(() => beep(f, 0.25, 'triangle', 0.09), i * 140)); }
+  else if (kind === 'lose') { [400, 300, 200].forEach((f, i) => setTimeout(() => beep(f, 0.25, 'sawtooth', 0.05), i * 160)); }
+  else if (kind === 'select') beep(660, 0.05, 'sine', 0.04);
+}
+
+// ---- UI state -----------------------------------------------------------
+let G = null;
+let campaignMap = 0;
+let campaignStars = 0;
+let abilityArmed = null; // ability id currently armed, or null
+
+const $ = (id) => document.getElementById(id);
+
+function addLog(html) {
+  if (!G) return;
+  G.log.unshift(html);
+  if (G.log.length > 40) G.log.pop();
+  const ul = $('log');
+  if (ul) ul.innerHTML = G.log.map(l => '<li>' + l + '</li>').join('');
+}
+
+function describeEvent(ev) {
+  if (!ev) return '';
+  if (ev.kind === 'move') return '<b>' + ev.unit.label + '</b> moved.';
+  if (ev.kind === 'attack') {
+    if (!ev.hit) return '<b>' + ev.attacker.label + '</b> missed <b>' + ev.target.label + '</b> — ' + ev.missWhy + '.';
+    let s = '<b>' + ev.attacker.label + '</b> hit <b>' + ev.target.label + '</b> for ' + ev.dmg + (ev.crit ? ' (CRIT!)' : '') + '.';
+    if (ev.drained) s += ' Drained ' + ev.drained + ' HP.';
+    if (ev.killed) s += ' <b>' + ev.target.label + '</b> fell!';
+    return s;
+  }
+  if (ev.kind === 'ability') {
+    const u = ev.user;
+    if (ev.ability === 'mend') return '<b>' + u.label + '</b> healed <b>' + (ev.target ? ev.target.label : '?') + '</b> for ' + ev.healed + ' HP.';
+    if (ev.ability === 'step') return '<b>' + u.label + '</b> shadowstepped.';
+    if (ev.ability === 'weaken') return '<b>' + u.label + '</b> hexed <b>' + (ev.target ? ev.target.label : '?') + '</b> (−2 damage).';
+    if (ev.ability === 'burst') {
+      const parts = (ev.multi || []).map(m => m.target.label + ' −' + m.dmg + (m.killed ? ' ✝' : ''));
+      return '<b>' + u.label + '</b> burst: ' + parts.join(', ') + '.';
+    }
+    let s = '<b>' + u.label + '</b> used ' + (u.ability ? u.ability.name : ev.ability) + ' on <b>' + (ev.target ? ev.target.label : '?') + '</b>';
+    if (ev.hit === false) s += ' — missed!';
+    else s += ' for ' + ev.dmg + (ev.pushed ? ' and shoved it back' : '') + '.';
+    if (ev.killed) s += ' <b>' + ev.target.label + '</b> fell!';
+    return s;
+  }
+  if (ev.kind === 'terrain') {
+    if (ev.terrain === 'vent') return '<b>' + ev.unit.label + '</b> burned on an ember vent (−2).' + (ev.died ? ' It fell!' : '');
+    if (ev.terrain === 'shrine') return '<b>' + ev.unit.label + '</b> rested at a shrine (+2 HP).';
+  }
+  return '';
+}
+
+function applyEventFx(ev) {
+  if (!ev) return;
+  if (ev.kind === 'attack') {
+    if (ev.hit) { burst(ev.target.x, ev.target.y, '#ffb454', 12); addFloater(ev.target.x, ev.target.y, '−' + ev.dmg, '#ff9d5c'); sfx('hit'); }
+    else { addFloater(ev.target.x, ev.target.y, 'MISS', '#ff9d8a'); sfx('miss'); }
+  } else if (ev.kind === 'ability') {
+    if (ev.ability === 'mend') { addFloater(ev.target.x, ev.target.y, '+' + ev.healed, '#58c472'); sfx('heal'); }
+    else if (ev.ability === 'burst') { for (const m of ev.multi || []) { burst(m.target.x, m.target.y, '#c65df0', 8); addFloater(m.target.x, m.target.y, '−' + m.dmg, '#d9a0ff'); } sfx('hit'); }
+    else if (ev.ability === 'step') { burst(ev.user.x, ev.user.y, '#7fe3e0', 10); sfx('select'); }
+    else if (ev.ability === 'weaken') { addFloater(ev.target.x, ev.target.y, 'HEXED', '#c65df0'); sfx('miss'); }
+    else if (ev.hit !== false && ev.target) { burst(ev.target.x, ev.target.y, '#ffb454', 12); addFloater(ev.target.x, ev.target.y, '−' + ev.dmg, '#ff9d5c'); sfx('hit'); }
+  } else if (ev.kind === 'terrain') {
+    if (ev.terrain === 'vent') { addFloater(ev.unit.x, ev.unit.y, '−2 🔥', '#ff8a3c'); }
+    if (ev.terrain === 'shrine') { addFloater(ev.unit.x, ev.unit.y, '+2 ✚', '#7fe3e0'); sfx('heal'); }
+  }
+}
+
+// ---- HUD ----------------------------------------------------------------
+function orderOf(g) {
+  return aliveUnits(g).slice().sort((a, b) =>
+    (b.move - a.move) || (a.side === 'ally' ? -1 : 1) || (a.id - b.id));
+}
+
+function renderHud() {
+  if (!G || !$('mapName')) return;
+  $('mapName').textContent = G.map.name + ' (' + (G.mapIndex + 1) + '/3)';
+  $('roundNo').textContent = G.round;
+  $('phaseName').textContent = G.phase === 'ally' ? 'Your turn' : G.phase === 'foe' ? 'Enemy turn…' : 'Battle over';
+  $('allyCount').textContent = aliveUnits(G, 'ally').length;
+  $('foeCount').textContent = aliveUnits(G, 'foe').length;
+
+  const bar = $('orderbar');
+  const order = orderOf(G);
+  const nowId = (G.phase === 'ally' || G.phase === 'foe')
+    ? (order.find(u => u.side === G.phase && !u.acted) || {}).id : null;
+  bar.innerHTML = order.map(u =>
+    '<div class="ochip' + (u.side === 'foe' ? ' foe' : '') + (u.id === nowId ? ' now' : '') + (u.acted ? ' done' : '') +
+    '" title="' + u.label + ' the ' + u.name + ' · ' + u.hp + '/' + u.maxHp + ' HP">' + u.label[0] +
+    '<small>' + u.hp + '</small></div>').join('');
+
+  // unit card
+  const sel = G.selectedId ? unitById(G, G.selectedId) : null;
+  const hov = G.hoverId ? unitById(G, G.hoverId) : null;
+  const shown = sel || hov;
+  const card = $('unitCard');
+  if (shown) {
+    const t = TYPES[shown.type];
+    const ab = shown.ability;
+    const pct = Math.round(shown.hp / shown.maxHp * 100);
+    card.innerHTML = '<h2>' + shown.label + ' — ' + t.name + ' (' + (shown.side === 'ally' ? 'Warden' : 'Horde') + ')</h2>' +
+      '<div class="hpbar"><i class="' + (pct <= 35 ? 'low' : '') + '" style="width:' + pct + '%"></i></div>' +
+      '<p>HP ' + shown.hp + '/' + shown.maxHp + ' · Move ' + shown.move + ' · Range ' + shown.range +
+      ' · Damage ' + shown.dmg + (shown.crit ? ' · Crit ' + Math.round(shown.crit * 100) + '%' : '') +
+      (shown.weakened ? ' · <b style="color:#d9a0ff">HEXED −2 dmg</b>' : '') + '</p>' +
+      '<p>' + (shown.side === 'ally' ? (shown.acted ? 'Already acted this round.' : shown.moved ? 'Moved — can still attack.' : 'Ready: move and act.') : 'Enemy unit. Tap it while a Warden is selected to see the attack preview.') + '</p>' +
+      (ab && shown.side === 'ally'
+        ? '<button id="abilityBtn" ' + (ab.cdLeft > 0 || shown.acted || G.phase !== 'ally' ? 'disabled' : '') + '>' +
+          ab.name + (ab.cdLeft > 0 ? ' (ready in ' + ab.cdLeft + ')' : ' — ' + ab.desc) + '</button>'
+        : ab ? '<p>Ability: <b>' + ab.name + '</b> — ' + ab.desc + '</p>' : '');
+    const btn = $('abilityBtn');
+    if (btn) btn.onclick = () => {
+      abilityArmed = abilityArmed === ab.id ? null : ab.id;
+      renderHud();
+    };
+  } else {
+    card.innerHTML = '<h2>Select a unit</h2><p>Tap one of your Wardens (blue) to see its move range. Tap a blue tile to move, tap a red-ringed enemy to attack. <span class="kbd">Esc</span> deselects.</p>';
+  }
+
+  // attack preview
+  const pv = $('preview');
+  if (sel && sel.side === 'ally' && !sel.acted && hov && hov.side === 'foe') {
+    const dist = manhattan(sel.x, sel.y, hov.x, hov.y);
+    if (dist <= sel.range) {
+      const p = previewAttack(G, sel, hov);
+      pv.innerHTML = '<h2>Attack preview</h2><p class="big">' + sel.label + ' → ' + hov.label + ': ' + p.text + '</p>' +
+        (p.reasons.length ? '<p class="miss">Why the odds: ' + p.reasons.join('; ') + '.</p>' : '<p>Clean shot — no cover in the way.</p>');
+    } else {
+      pv.innerHTML = '<h2>Attack preview</h2><p><b>' + hov.label + '</b> is ' + dist + ' tiles away — out of ' + sel.label + '’s range (' + sel.range + '). Move closer first.</p>';
+    }
+  } else if (abilityArmed && sel) {
+    pv.innerHTML = '<h2>Attack preview</h2><p>Ability armed: <b>' + sel.ability.name + '</b>. ' + sel.ability.desc + ' Tap a valid target.</p>';
+  } else {
+    pv.innerHTML = '<h2>Attack preview</h2><p>Hover or tap an enemy while a Warden is selected to preview damage and hit chance before you commit.</p>';
+  }
+
+  const endBtn = $('endTurnBtn');
+  if (endBtn) endBtn.disabled = G.phase !== 'ally' || !!G.aiBusy;
+}
+
+// ---- Overlays ------------------------------------------------------------
+function showOverlay(html) { const o = $('overlay'); $('overlayBox').innerHTML = html; o.classList.add('show'); }
+function hideOverlay() { const o = $('overlay'); if (o) o.classList.remove('show'); }
+
+function helpHtml() {
+  return '<h2>How to play</h2>' +
+    '<p><b>Goal:</b> defeat all five Horde fiends on each of the 3 maps. Lose all five Wardens and the map is lost.</p>' +
+    '<ul><li><b>Select</b> a Warden, tap a <b>blue tile</b> to move, tap a <b>red-ringed enemy</b> to attack.</li>' +
+    '<li>Each unit moves once and acts once per round. Attacking ends that unit’s turn.</li>' +
+    '<li><b>Preview:</b> hovering an enemy shows damage, hit chance and whether the hit is lethal.</li>' +
+    '<li><b>Terrain:</b> 🌲 Forest gives the defender +2 defence and −15% to be hit. ▲ High ground gives the attacker +1 damage and +5% hit. 🔥 Ember vents burn anyone ending a turn on them (−2). ✚ Shrines heal (+2). ⛰ Rocks block movement.</li>' +
+    '<li><b>Abilities:</b> every unit has one — tap its button, then tap a target. Cooldowns tick each round.</li>' +
+    '<li><b>Miss?</b> The log tells you why — usually forest cover or long range.</li>' +
+    '<li>Keys: <span class="kbd">Enter</span> end turn · <span class="kbd">Esc</span> deselect · <span class="kbd">M</span> mute.</li></ul>' +
+    '<p><button class="act primary" style="width:100%" onclick="document.getElementById(\'overlay\').classList.remove(\'show\')">Close</button></p>';
+}
+
+function mapWonHtml(stars) {
+  const s = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+  return '<h2>Map cleared!</h2><p class="stars">' + s + '</p>' +
+    '<p>The Horde is driven from <b>' + G.map.name + '</b> in ' + G.round + ' rounds, with ' +
+    (5 - aliveUnits(G, 'ally').length) + ' Warden(s) lost.</p>' +
+    (campaignMap < 2
+      ? '<p><button class="act primary" style="width:100%" id="nextMapBtn">Next map: ' + MAPS[campaignMap + 1].name + ' →</button></p>'
+      : '<p><button class="act primary" style="width:100%" id="againBtn">Play the campaign again</button></p>');
+}
+
+function campaignWonHtml() {
+  const s = '★'.repeat(Math.max(1, Math.round(campaignStars / 3))) + '☆'.repeat(3 - Math.max(1, Math.round(campaignStars / 3)));
+  return '<h2>🏆 The Emberline holds!</h2><p class="stars">' + s + '</p>' +
+    '<p>All three maps are clear. The Cinder Horde is broken, and the throne is cold at last.</p>' +
+    '<p>Campaign stars: <b>' + campaignStars + ' / 9</b> · Attacks ' + G.stats.attacks + ' · Hits ' + G.stats.hits +
+    ' · Misses ' + G.stats.misses + ' · Kills ' + G.stats.kills + '</p>' +
+    '<p><button class="act primary" style="width:100%" id="againBtn">Play again</button></p>';
+}
+
+function defeatHtml() {
+  return '<h2>The line has fallen…</h2><p>The Wardens are gone from <b>' + G.map.name + '</b>. The Horde holds the pass — for now.</p>' +
+    '<p><button class="act primary" style="width:100%" id="retryBtn">Retry this map</button></p>';
+}
+
+// ---- Flow -----------------------------------------------------------------
+function startMap(i) {
+  campaignMap = i;
+  G = createGame(i, 20261214 + i * 31);
+  abilityArmed = null;
+  floaters = []; particles = [];
+  hideOverlay();
+  if ($('log')) $('log').innerHTML = '';
+  addLog('Map ' + (i + 1) + '/3: <b>' + G.map.name + '</b> — ' + G.map.sub);
+  addLog('Defeat all five Horde fiends. Watch the vents — they burn.');
+  renderHud();
+}
+
+function autoSelectNext() {
+  const next = aliveUnits(G, 'ally').find(u => !u.acted);
+  G.selectedId = next ? next.id : null;
+  abilityArmed = null;
+  renderHud();
+}
+
+function endActivation(unit) {
+  const fx = finishActivation(G, unit);
+  if (fx) { addLog(describeEvent({ kind: 'terrain', unit, ...fx })); applyEventFx({ kind: 'terrain', unit, ...fx }); }
+  checkEnd(G);
+  if (G.winner) return onBattleEnd();
+  autoSelectNext();
+}
+
+function onBattleEnd() {
+  renderHud();
+  if (G.winner === 'ally') {
+    const stars = starsFor(G);
+    campaignStars += stars;
+    sfx('win');
+    if (campaignMap < 2) { showOverlay(mapWonHtml(stars)); const b = $('nextMapBtn'); if (b) b.onclick = () => startMap(campaignMap + 1); }
+    else { showOverlay(campaignWonHtml()); const b = $('againBtn'); if (b) b.onclick = () => { campaignStars = 0; startMap(0); }; }
+  } else {
+    sfx('lose');
+    showOverlay(defeatHtml());
+    const b = $('retryBtn'); if (b) b.onclick = () => startMap(campaignMap);
+  }
+}
+
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+async function endTurn() {
+  if (!G || G.phase !== 'ally' || G.aiBusy || G.winner) return;
+  G.selectedId = null; abilityArmed = null;
+  // terrain effects for Wardens that never acted
+  for (const u of aliveUnits(G, 'ally')) {
+    if (!u.acted) { const fx = finishActivation(G, u); if (fx) { addLog(describeEvent({ kind: 'terrain', unit: u, ...fx })); applyEventFx({ kind: 'terrain', unit: u, ...fx }); } }
+  }
+  if (checkEnd(G)) return onBattleEnd();
+  startPhase(G, 'foe');
+  G.aiBusy = true;
+  renderHud();
+  await sleep(350);
+  for (const u of aliveUnits(G, 'foe')) {
+    if (G.winner) break;
+    await sleep(420);
+    for (const ev of aiActUnit(G, u)) { addLog(describeEvent(ev)); applyEventFx(ev); renderHud(); }
+    checkEnd(G);
+    if (G.winner) break;
+  }
+  G.aiBusy = false;
+  if (G.winner) return onBattleEnd();
+  startPhase(G, 'ally');
+  addLog('— Round ' + G.round + ' — your turn.');
+  renderHud();
+}
+
+// ---- Input -----------------------------------------------------------------
+function tileFromEvent(e) {
+  const r = canvas.getBoundingClientRect();
+  const x = Math.floor((e.clientX - r.left) / r.width * W);
+  const y = Math.floor((e.clientY - r.top) / r.height * H);
+  return inBounds(x, y) ? { x, y } : null;
+}
+
+function onTileTap(t) {
+  if (!G || G.phase !== 'ally' || G.aiBusy || G.winner) return;
+  const sel = G.selectedId ? unitById(G, G.selectedId) : null;
+  const occupant = unitAt(G, t.x, t.y);
+
+  // armed ability first
+  if (abilityArmed && sel && sel.side === 'ally' && !sel.acted) {
+    const ab = sel.ability;
+    if (ab.id === 'step') {
+      if (shadowstepTiles(G, sel).some(p => p.x === t.x && p.y === t.y)) {
+        sel.ability.cdLeft = ab.cd; G.stats.abilities++;
+        sel.x = t.x; sel.y = t.y;
+        addLog(describeEvent({ kind: 'ability', ability: 'step', user: sel, target: null }));
+        applyEventFx({ kind: 'ability', ability: 'step', user: sel, target: null });
+        abilityArmed = null;
+        sfx('move');
+        endActivation(sel);
+        return;
+      }
+    } else {
+      const targets = abilityTargets(G, sel);
+      if (targets.some(u => u.x === t.x && u.y === t.y)) {
+        const ev = useAbility(G, sel, occupant);
+        addLog(describeEvent(ev)); applyEventFx(ev);
+        abilityArmed = null;
+        endActivation(sel);
+        return;
+      }
+    }
+    abilityArmed = null; // tapped somewhere invalid: disarm
+  }
+
+  if (occupant) {
+    if (occupant.side === 'ally') {
+      if (!occupant.acted) { G.selectedId = occupant.id; sfx('select'); }
+      else { G.selectedId = occupant.id; } // view its card, already acted
+      renderHud();
+      return;
+    }
+    // enemy: attack if possible
+    if (sel && sel.side === 'ally' && !sel.acted && canAttack(G, sel, occupant)) {
+      const ev = resolveAttack(G, sel, occupant);
+      addLog(describeEvent(ev)); applyEventFx(ev);
+      endActivation(sel);
+      return;
+    }
+    G.hoverId = occupant.id;
+    G.selectedId = G.selectedId; // keep selection
+    renderHud();
+    return;
+  }
+
+  // empty tile: move
+  if (sel && sel.side === 'ally' && !sel.moved && !sel.acted) {
+    const reach = reachableTiles(G, sel);
+    if (reach.some(p => p.x === t.x && p.y === t.y)) {
+      sel.x = t.x; sel.y = t.y; sel.moved = true;
+      addLog(describeEvent({ kind: 'move', unit: sel, to: t }));
+      sfx('move');
+      renderHud();
+      return;
+    }
+  }
+  G.selectedId = null;
+  renderHud();
+}
+
+// ---- Screenshot staging (?shot=start|play|end) -----------------------------
+function stageShot(shot) {
+  if (shot === 'start') {
+    const ranger = G.units.find(u => u.type === 'ranger');
+    G.selectedId = ranger.id;
+    addLog('Lyra the Ranger is ready. Tap a blue tile to move.');
+  } else if (shot === 'play') {
+    const byType = (t) => G.units.find(u => u.type === t);
+    const vg = byType('vanguard'), rg = byType('ranger'), my = byType('mystic'), cl = byType('cleric'), ro = byType('rogue');
+    const br = byType('brute'), sp = byType('spitter'), hx = byType('hexer'), le = byType('leech');
+    vg.x = 3; vg.y = 4; vg.hp = 12; vg.moved = true;
+    rg.x = 4; rg.y = 5;
+    my.x = 2; my.y = 6; my.moved = true; my.acted = true;
+    cl.x = 5; cl.y = 6;
+    ro.x = 6; ro.y = 5; ro.moved = true;
+    br.x = 4; br.y = 3; br.hp = 4;           // lethal preview for the Ranger
+    sp.x = 2; sp.y = 2; sp.hp = 5;
+    hx.x = 5; hx.y = 1; hx.hp = 5;
+    le.x = 6; le.y = 3; le.hp = 8;
+    G.units.find(u => u.type === 'stalker').alive = false; // one kill already banked
+    G.round = 2;
+    G.selectedId = rg.id;
+    G.hoverId = br.id;
+    G.stats.attacks = 6; G.stats.hits = 5; G.stats.misses = 1; G.stats.kills = 1;
+    addLog('<b>Shade</b> the Stalker fell!');
+    addLog('<b>Aldric</b> hit <b>Ghor</b> for 6.');
+    addLog('<b>Lyra</b> missed <b>Ssska</b> — forest cover −15%.');
+    addLog('— Round 2 — your turn.');
+  } else if (shot === 'end') {
+    G.winner = 'ally'; G.phase = 'over';
+    G.round = 8;
+    G.stats = { attacks: 21, hits: 17, misses: 4, kills: 15, abilities: 6 };
+    campaignStars = 8;
+    showOverlay(campaignWonHtml());
+    const b = $('againBtn'); if (b) b.onclick = () => { campaignStars = 0; startMap(0); };
+  }
+  renderHud();
+}
+
+// ---- Init -------------------------------------------------------------------
+function init() {
+  canvas = $('board');
+  if (!canvas) return;
+  ctx = canvas.getContext('2d');
+  const params = new URLSearchParams(location.search);
+  const shot = params.get('shot');
+  startMap(shot === 'end' ? 2 : 0);
+  if (shot) stageShot(shot);
+
+  canvas.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const t = tileFromEvent(e);
+    if (t) onTileTap(t);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    const t = tileFromEvent(e);
+    if (!t) { G.hoverTile = null; G.hoverId = null; renderHud(); return; }
+    G.hoverTile = t;
+    const occ = unitAt(G, t.x, t.y);
+    G.hoverId = occ ? occ.id : null;
+    renderHud();
+  });
+  canvas.addEventListener('pointerleave', () => { G.hoverTile = null; G.hoverId = null; renderHud(); });
+
+  $('endTurnBtn').onclick = endTurn;
+  $('restartBtn').onclick = () => startMap(campaignMap);
+  $('soundBtn').onclick = (e) => {
+    soundOn = !soundOn;
+    try { localStorage.setItem('emberfall-sound', soundOn ? 'on' : 'off'); } catch (err) { /* ignore */ }
+    e.target.textContent = 'Sound: ' + (soundOn ? 'On' : 'Off');
+  };
+  $('soundBtn').textContent = 'Sound: ' + (soundOn ? 'On' : 'Off');
+  $('helpBtn').onclick = () => showOverlay(helpHtml());
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !$('overlay').classList.contains('show')) endTurn();
+    if (e.key === 'Escape') { G.selectedId = null; abilityArmed = null; hideOverlay(); renderHud(); }
+    if (e.key === 'm' || e.key === 'M') $('soundBtn').click();
+    if (e.key === 'h' || e.key === 'H') showOverlay(helpHtml());
+  });
+
+  (function frame() {
+    tickFx();
+    if (G) drawBoard(G);
+    requestAnimationFrame(frame);
+  })();
+}
+
+if (typeof document !== 'undefined' && document.getElementById) init();
+
+// ---- Headless-test export: pure rules, no DOM --------------------------------
+if (typeof globalThis !== 'undefined') {
+  globalThis.TACTICS = {
+    createGame, makeUnit, aliveUnits, unitById, unitAt, tileAt, tileChar,
+    manhattan, neighbors, reachableTiles, hitChance, damageOf, previewAttack,
+    canAttack, resolveAttack, abilityTargets, useAbility, shadowstepTiles,
+    finishActivation, sideDone, startPhase, checkEnd, starsFor,
+    aiChooseAction, aiActUnit, runAiPhase, mulberry32,
+    TYPES, TERRAIN, MAPS, W, H,
+  };
+}
+</script>
+</body>
+</html>
